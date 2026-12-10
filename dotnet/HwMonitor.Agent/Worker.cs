@@ -1,9 +1,11 @@
 using HwMonitor.Contracts;
 using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.PawnIo;
+using System.Net.Http.Json;
 
 namespace HwMonitor.Agent;
 
-public class Worker(ILogger<Worker> logger) : BackgroundService
+public class Worker(ILogger<Worker> logger, IHttpClientFactory httpClientFactory) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -14,6 +16,13 @@ public class Worker(ILogger<Worker> logger) : BackgroundService
             IsStorageEnabled = true
         };
 
+        if (!PawnIo.IsInstalled)
+        {
+            logger.LogWarning(
+                "PawnIO driver is not installed. CPU temperature and fan sensors may report null. " +
+                "Install with: winget install -e --id namazso.PawnIO");
+        }
+
         computer.Open();
 
         try
@@ -21,13 +30,32 @@ public class Worker(ILogger<Worker> logger) : BackgroundService
             while (!stoppingToken.IsCancellationRequested)
             {
                 var snapshot = ReadSensors(computer);
-                logger.LogInformation(
-                    "[{Machine}] CPU: {Temp} C ({Load}%) | RAM: {Ram}% | Disk: {DiskTemp} C",
-                    snapshot.MachineName,
-                    snapshot.CpuTemperatureC?.ToString("0.0") ?? "N/A",
-                    snapshot.CpuLoadPercent?.ToString("0.0") ?? "N/A",
-                    snapshot.MemoryLoadPercent?.ToString("0.0") ?? "N/A",
-                    snapshot.StorageTemperatureC?.ToString("0.0") ?? "N/A");
+
+                try
+                {
+                    var client = httpClientFactory.CreateClient("TelemetryApi");
+                    var response = await client.PostAsJsonAsync(
+                        "/api/telemetry", snapshot, stoppingToken);
+
+                    if (response.IsSuccessStatusCode)
+                    {
+                        logger.LogInformation(
+                            "Sent [{Machine}] CPU: {Temp} C ({Load}%) | RAM: {Ram}% | Disk: {DiskTemp} C",
+                            snapshot.MachineName,
+                            snapshot.CpuTemperatureC?.ToString("0.0") ?? "N/A",
+                            snapshot.CpuLoadPercent?.ToString("0.0") ?? "N/A",
+                            snapshot.MemoryLoadPercent?.ToString("0.0") ?? "N/A",
+                            snapshot.StorageTemperatureC?.ToString("0.0") ?? "N/A");
+                    }
+                    else
+                    {
+                        logger.LogWarning("API rejected telemetry with status {Status}", response.StatusCode);
+                    }
+                }
+                catch (HttpRequestException ex)
+                {
+                    logger.LogWarning("API unreachable ({Message}). Will retry in 5s.", ex.Message);
+                }
 
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
             }
