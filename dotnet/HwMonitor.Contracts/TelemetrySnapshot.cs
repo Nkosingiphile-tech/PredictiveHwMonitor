@@ -5,6 +5,9 @@ public sealed record TelemetrySnapshot(
     DateTime TimestampUtc,
     float? CpuTemperatureC,
     float? CpuLoadPercent,
+    float? CpuVoltageV,
     float? MemoryLoadPercent,
-    float? StorageTemperatureC
+    float? StorageTemperatureC,
+    float? StorageHealthPercent,
+    float? FanRpm
 );

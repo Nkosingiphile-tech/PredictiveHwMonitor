@@ -68,30 +68,54 @@ public class Worker(ILogger<Worker> logger, IHttpClientFactory httpClientFactory
 
     private static TelemetrySnapshot ReadSensors(Computer computer)
     {
-        float? cpuTemp = null, cpuLoad = null, ramLoad = null, diskTemp = null;
+        float? cpuTemp = null, cpuLoad = null, cpuVoltage = null;
+        float? ramLoad = null, diskTemp = null, diskHealth = null, fanRpm = null;
 
         foreach (var hardware in computer.Hardware)
         {
             hardware.Update();
-            foreach (var sub in hardware.SubHardware)
-                sub.Update();
+            var sensors = new List<ISensor>(hardware.Sensors);
 
-            foreach (var sensor in hardware.Sensors)
+            foreach (var sub in hardware.SubHardware)
             {
-                if (hardware.HardwareType == HardwareType.Cpu)
+                sub.Update();
+                sensors.AddRange(sub.Sensors);
+            }
+
+            foreach (var sensor in sensors)
+            {
+                if (!sensor.Value.HasValue) continue;
+
+                switch (hardware.HardwareType)
                 {
-                    if (sensor.SensorType == SensorType.Temperature && cpuTemp is null && sensor.Value.HasValue)
-                        cpuTemp = sensor.Value;
-                    else if (sensor.SensorType == SensorType.Load && sensor.Name.Contains("Total") && sensor.Value.HasValue)
-                        cpuLoad = sensor.Value;
-                }
-                else if (hardware.HardwareType == HardwareType.Memory && sensor.SensorType == SensorType.Load && sensor.Name == "Memory")
-                {
-                    ramLoad = sensor.Value;
-                }
-                else if (hardware.HardwareType == HardwareType.Storage && sensor.SensorType == SensorType.Temperature && diskTemp is null && sensor.Value.HasValue)
-                {
-                    diskTemp = sensor.Value;
+                    case HardwareType.Cpu:
+                        if (sensor.SensorType == SensorType.Temperature && cpuTemp is null)
+                            cpuTemp = sensor.Value;
+                        else if (sensor.SensorType == SensorType.Load && sensor.Name.Contains("Total"))
+                            cpuLoad = sensor.Value;
+                        else if (sensor.SensorType == SensorType.Voltage && cpuVoltage is null)
+                            cpuVoltage = sensor.Value;
+                        break;
+
+                    case HardwareType.Memory:
+                        if (sensor.SensorType == SensorType.Load && sensor.Name == "Memory")
+                            ramLoad = sensor.Value;
+                        break;
+
+                    case HardwareType.Storage:
+                        if (sensor.SensorType == SensorType.Temperature && diskTemp is null)
+                            diskTemp = sensor.Value;
+                        else if (sensor.SensorType == SensorType.Level &&
+                                 (sensor.Name.Contains("Life") || sensor.Name.Contains("Spare")) &&
+                                 diskHealth is null)
+                            diskHealth = sensor.Value;
+                        break;
+
+                    case HardwareType.Motherboard:
+                    case HardwareType.Cooler:
+                        if (sensor.SensorType == SensorType.Fan && sensor.Value > 0 && fanRpm is null)
+                            fanRpm = sensor.Value;
+                        break;
                 }
             }
         }
@@ -101,7 +125,11 @@ public class Worker(ILogger<Worker> logger, IHttpClientFactory httpClientFactory
             DateTime.UtcNow,
             cpuTemp,
             cpuLoad,
+            cpuVoltage,
             ramLoad,
-            diskTemp);
+            diskTemp,
+            diskHealth,
+            fanRpm);
     }
+
 }

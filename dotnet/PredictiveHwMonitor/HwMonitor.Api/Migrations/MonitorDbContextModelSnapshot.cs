@@ -102,10 +102,19 @@ namespace HwMonitor.Api.Migrations
                     b.Property<float?>("CpuTemperatureC")
                         .HasColumnType("real");
 
+                    b.Property<float?>("CpuVoltageV")
+                        .HasColumnType("real");
+
+                    b.Property<float?>("FanRpm")
+                        .HasColumnType("real");
+
                     b.Property<int>("MachineId")
                         .HasColumnType("int");
 
                     b.Property<float?>("MemoryLoadPercent")
+                        .HasColumnType("real");
+
+                    b.Property<float?>("StorageHealthPercent")
                         .HasColumnType("real");
 
                     b.Property<float?>("StorageTemperatureC")

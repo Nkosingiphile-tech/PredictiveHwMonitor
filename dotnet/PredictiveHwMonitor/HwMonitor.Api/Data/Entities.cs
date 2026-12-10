@@ -21,7 +21,9 @@ public class TelemetryRecord
     public float? CpuLoadPercent { get; set; }
     public float? MemoryLoadPercent { get; set; }
     public float? StorageTemperatureC { get; set; }
-
+    public float? StorageHealthPercent { get; set; }
+    public float? FanRpm { get; set; }
+    public float? CpuVoltageV { get; set; }
     public Machine Machine { get; set; } = null!;
 }
 
