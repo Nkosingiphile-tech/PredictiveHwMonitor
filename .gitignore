@@ -489,3 +489,5 @@ $RECYCLE.BIN/
 python-ml/.venv/
 __pycache__/
 python-ml/data/
+**/bin/
+**/obj/

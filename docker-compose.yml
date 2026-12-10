@@ -1,0 +1,29 @@
+﻿services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "DevPassword!2026"
+    ports:
+      - "1433:1433"
+
+  ml-engine:
+    build: ./python-ml
+    ports:
+      - "8000:8000"
+
+  hwmonitor-api:
+    build:
+      context: ./dotnet
+      dockerfile: HwMonitor.Api/Dockerfile
+    restart: on-failure
+    depends_on:
+      - sqlserver
+      - ml-engine
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=PredictiveHwMonitorDb;User Id=sa;Password=DevPassword!2026;TrustServerCertificate=True;"
+      MlEngine__BaseUrl: "http://ml-engine:8000"
+      ApiSecurity__AgentKey: "dev-local-agent-key-change-in-prod"
+    ports:
+      - "5147:8080"
