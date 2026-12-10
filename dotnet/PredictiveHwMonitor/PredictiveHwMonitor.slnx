@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="../HwMonitor.Agent/HwMonitor.Agent.csproj" />
+  <Project Path="../HwMonitor.Contracts/HwMonitor.Contracts.csproj" />
+  <Project Path="../HwMonitor.Tests/HwMonitor.Tests.csproj" />
+  <Project Path="HwMonitor.Api/HwMonitor.Api.csproj" />
+</Solution>
