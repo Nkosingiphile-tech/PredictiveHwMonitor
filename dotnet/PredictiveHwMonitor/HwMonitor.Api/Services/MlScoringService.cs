@@ -33,4 +33,30 @@ public class MlScoringService(
             return null;
         }
     }
+
+    public async Task<DiskScoreResponse?> ScoreDiskAsync(
+    DiskSmartRequest request,
+    CancellationToken ct = default)
+    {
+        try
+        {
+            var response = await httpClient.PostAsJsonAsync("/score/disk", request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning(
+                    "Python disk scoring returned {StatusCode} for {Machine}/{Serial}",
+                    response.StatusCode, request.MachineName, request.DriveSerial);
+                return null;
+            }
+
+            return await response.Content.ReadFromJsonAsync<DiskScoreResponse>(ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                "Skipping disk ML scoring for {Machine}: {Reason}",
+                request.MachineName, ex.Message);
+            return null;
+        }
+    }
 }

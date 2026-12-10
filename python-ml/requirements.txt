@@ -3,3 +3,8 @@ uvicorn[standard]
 numpy
 scipy
 pydantic
+pandas
+scikit-learn
+lightgbm
+joblib
+matplotlib

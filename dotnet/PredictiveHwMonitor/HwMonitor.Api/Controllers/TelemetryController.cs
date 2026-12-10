@@ -1,6 +1,8 @@
 ﻿using HwMonitor.Api.Data;
 using HwMonitor.Api.Services;
 using HwMonitor.Contracts;
+using HwMonitor.Api.Hubs;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +13,7 @@ namespace HwMonitor.Api.Controllers;
 public class TelemetryController(
     MonitorDbContext db,
     IConfiguration config,
+    IHubContext<TelemetryHub> hub,
     MlScoringService mlService) : ControllerBase
 {
     [HttpPost]
@@ -117,12 +120,19 @@ public class TelemetryController(
                         Message = $"ML thermal anomaly (score {mlScore.AnomalyScore:0.00}): " +
                                   $"residual +{mlScore.LatestResidualC:0.0} C, " +
                                   $"drift {mlScore.ThermalSlopeCPerMin:0.00} C/min, " +
-                                  $"dominant freq {mlScore.DominantFreqHz:0.0000} Hz."
+                                  $"dominant freq {mlScore.DominantFreqHz:0.0000} Hz." +
+                                  "AlertRaised"
                     });
                     await db.SaveChangesAsync(ct);
                 }
             }
         }
+
+        await hub.Clients.All.SendAsync("TelemetryReceived", new
+        {
+            Snapshot = snapshot,
+            MlScore = mlScore
+        }, ct);
 
         return Ok(new { record.Id, machine.MachineName, Status = "Stored", MlScore = mlScore });
     }
@@ -175,5 +185,60 @@ public class TelemetryController(
             .ToListAsync(ct);
 
         return Ok(alerts);
+    }
+
+    [HttpGet("overview")]
+    public async Task<IActionResult> GetOverview(CancellationToken ct)
+    {
+        var machines = await db.Machines
+            .AsNoTracking()
+            .OrderByDescending(m => m.LastSeenUtc)
+            .Select(m => new
+            {
+                m.MachineName,
+                m.LastSeenUtc,
+                Latest = m.TelemetryRecords
+                    .OrderByDescending(t => t.TimestampUtc)
+                    .Select(t => new
+                    {
+                        t.TimestampUtc,
+                        t.CpuTemperatureC,
+                        t.CpuLoadPercent,
+                        t.MemoryLoadPercent,
+                        t.StorageTemperatureC,
+                        t.FanRpm
+                    })
+                    .FirstOrDefault()
+            })
+            .ToListAsync(ct);
+
+        var alerts = await db.HealthAlerts
+            .AsNoTracking()
+            .OrderByDescending(a => a.TimestampUtc)
+            .Take(25)
+            .Select(a => new
+            {
+                a.Id,
+                MachineName = a.Machine.MachineName,
+                a.TimestampUtc,
+                a.Severity,
+                a.Metric,
+                a.Message,
+                a.IsAcknowledged
+            })
+            .ToListAsync(ct);
+
+        return Ok(new { machines, alerts });
+    }
+
+    [HttpPost("alerts/{id:long}/acknowledge")]
+    public async Task<IActionResult> AcknowledgeAlert(long id, CancellationToken ct)
+    {
+        var alert = await db.HealthAlerts.FindAsync([id], ct);
+        if (alert is null) return NotFound();
+
+        alert.IsAcknowledged = true;
+        await db.SaveChangesAsync(ct);
+        return Ok(new { alert.Id, alert.IsAcknowledged });
     }
 }

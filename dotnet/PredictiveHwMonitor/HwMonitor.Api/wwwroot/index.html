@@ -1,0 +1,418 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Predictive Hardware Monitor — Fleet Ops</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #0b1120;
+            --panel: #111827;
+            --border: #1f2937;
+            --text: #e5e7eb;
+            --muted: #9ca3af;
+            --ok: #10b981;
+            --warn: #f59e0b;
+            --crit: #ef4444;
+            --accent: #38bdf8;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: "Segoe UI", system-ui, sans-serif;
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            padding: 20px;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 14px;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.35rem;
+            letter-spacing: 0.3px;
+        }
+
+        .badge {
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 600;
+        }
+
+            .badge.ok {
+                background: rgba(16,185,129,0.18);
+                color: var(--ok);
+            }
+
+            .badge.warn {
+                background: rgba(245,158,11,0.18);
+                color: var(--warn);
+            }
+
+            .badge.crit {
+                background: rgba(239,68,68,0.2);
+                color: var(--crit);
+            }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 18px;
+        }
+
+        @media (max-width: 960px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+        }
+
+            .panel h2 {
+                margin: 0 0 12px;
+                font-size: 0.95rem;
+                color: var(--muted);
+                text-transform: uppercase;
+                letter-spacing: 0.8px;
+            }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .card {
+            background: #0f172a;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            cursor: pointer;
+            transition: border-color 0.15s;
+        }
+
+            .card.active {
+                border-color: var(--accent);
+            }
+
+        .card-title {
+            font-weight: 700;
+            font-size: 0.95rem;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .metrics {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            font-size: 0.82rem;
+            color: var(--muted);
+        }
+
+            .metrics strong {
+                color: var(--text);
+                display: block;
+                font-size: 0.95rem;
+            }
+
+        .ml-bar {
+            display: flex;
+            gap: 18px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+
+            .ml-bar strong {
+                color: var(--accent);
+            }
+
+        .alert-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 540px;
+            overflow-y: auto;
+        }
+
+        .alert-item {
+            background: #0f172a;
+            border-left: 4px solid var(--warn);
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-size: 0.84rem;
+        }
+
+            .alert-item.Critical {
+                border-left-color: var(--crit);
+            }
+
+            .alert-item.acked {
+                opacity: 0.5;
+            }
+
+        .alert-meta {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+            font-size: 0.76rem;
+            color: var(--muted);
+        }
+
+        .ack-btn {
+            margin-top: 6px;
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 3px 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.74rem;
+        }
+
+            .ack-btn:hover {
+                border-color: var(--accent);
+                color: var(--accent);
+            }
+
+        canvas {
+            max-height: 290px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <h1>Predictive Hardware Failure &amp; Telemetry Monitor</h1>
+            <div style="font-size:0.82rem; color:var(--muted); margin-top:4px;">.NET 10 + SignalR &bull; Python SciPy FFT + LightGBM TreeSHAP</div>
+        </div>
+        <span id="connStatus" class="badge warn">Connecting...</span>
+    </header>
+
+    <div class="cards" id="fleetCards"></div>
+
+    <div class="grid">
+        <div class="panel">
+            <h2>Live Thermal &amp; Load Stream &mdash; <span id="activeMachineLabel">Waiting for telemetry...</span></h2>
+            <div class="ml-bar">
+                <div>ML Anomaly Score: <strong id="mlScore">0.00</strong></div>
+                <div>Residual: <strong id="mlResidual">0.0 &deg;C</strong></div>
+                <div>Drift: <strong id="mlDrift">0.00 &deg;C/min</strong></div>
+                <div>FFT Peak: <strong id="mlFreq">0.0000 Hz</strong></div>
+            </div>
+            <canvas id="telemetryChart"></canvas>
+        </div>
+
+        <div class="panel">
+            <h2>Explainable ML &amp; Hardware Alerts</h2>
+            <div class="alert-list" id="alertList"></div>
+        </div>
+    </div>
+
+    <script>
+    const machines = new Map();
+    const chartHistory = new Map(); // machineName -> { labels, temps, loads }
+    let selectedMachine = null;
+
+    const ctx = document.getElementById("telemetryChart").getContext("2d");
+    const chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          { label: "CPU Temp (°C)", data: [], borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,0.12)", tension: 0.25, yAxisID: "y" },
+          { label: "CPU Load (%)", data: [], borderColor: "#38bdf8", backgroundColor: "rgba(56,189,248,0.10)", tension: 0.25, yAxisID: "y1" }
+        ]
+      },
+      options: {
+        animation: false,
+        responsive: true,
+        scales: {
+          x: { ticks: { color: "#9ca3af", maxTicksLimit: 8 }, grid: { color: "#1f2937" } },
+          y: { position: "left", title: { display: true, text: "°C", color: "#ef4444" }, ticks: { color: "#9ca3af" }, grid: { color: "#1f2937" }, suggestedMin: 30, suggestedMax: 95 },
+          y1: { position: "right", title: { display: true, text: "%", color: "#38bdf8" }, ticks: { color: "#9ca3af" }, grid: { drawOnChartArea: false }, min: 0, max: 100 }
+        },
+        plugins: { legend: { labels: { color: "#e5e7eb" } } }
+      }
+    });
+
+    function fmt(val, suffix = "") {
+      return val === null || val === undefined ? "N/A" : `${Number(val).toFixed(1)}${suffix}`;
+    }
+
+    function renderFleet() {
+      const container = document.getElementById("fleetCards");
+      container.innerHTML = "";
+      for (const [name, data] of machines.entries()) {
+        const card = document.createElement("div");
+        card.className = `card ${name === selectedMachine ? "active" : ""}`;
+        card.onclick = () => selectMachine(name);
+
+        const isHot = (data.cpuTemperatureC ?? 0) >= 80 || (data.mlScore?.is_anomalous === true);
+        const badgeClass = isHot ? "crit" : "ok";
+        const badgeText = isHot ? "At Risk" : "Healthy";
+
+        card.innerHTML = `
+          <div class="card-title">
+            <span>${name}</span>
+            <span class="badge ${badgeClass}">${badgeText}</span>
+          </div>
+          <div class="metrics">
+            <div>CPU Temp<strong>${fmt(data.cpuTemperatureC, " °C")}</strong></div>
+            <div>CPU Load<strong>${fmt(data.cpuLoadPercent, "%")}</strong></div>
+            <div>RAM<strong>${fmt(data.memoryLoadPercent, "%")}</strong></div>
+            <div>Disk Temp<strong>${fmt(data.storageTemperatureC, " °C")}</strong></div>
+          </div>`;
+        container.appendChild(card);
+      }
+    }
+
+    function selectMachine(name) {
+      selectedMachine = name;
+      document.getElementById("activeMachineLabel").textContent = name;
+      renderFleet();
+      refreshChart();
+      updateMlBar(machines.get(name)?.mlScore);
+    }
+
+    function pushPoint(name, timestampUtc, temp, load) {
+      if (!chartHistory.has(name)) chartHistory.set(name, { labels: [], temps: [], loads: [] });
+      const hist = chartHistory.get(name);
+      const label = new Date(timestampUtc).toLocaleTimeString();
+      hist.labels.push(label);
+      hist.temps.push(temp);
+      hist.loads.push(load);
+      if (hist.labels.length > 40) {
+        hist.labels.shift(); hist.temps.shift(); hist.loads.shift();
+      }
+    }
+
+    function refreshChart() {
+      if (!selectedMachine || !chartHistory.has(selectedMachine)) return;
+      const hist = chartHistory.get(selectedMachine);
+      chart.data.labels = [...hist.labels];
+      chart.data.datasets[0].data = [...hist.temps];
+      chart.data.datasets[1].data = [...hist.loads];
+      chart.update();
+    }
+
+    function updateMlBar(ml) {
+      document.getElementById("mlScore").textContent = ml ? Number(ml.anomaly_score).toFixed(2) : "0.00";
+      document.getElementById("mlResidual").textContent = ml ? `${Number(ml.latest_residual_c).toFixed(1)} °C` : "0.0 °C";
+      document.getElementById("mlDrift").textContent = ml ? `${Number(ml.thermal_slope_c_per_min).toFixed(2)} °C/min` : "0.00 °C/min";
+      document.getElementById("mlFreq").textContent = ml ? `${Number(ml.dominant_freq_hz).toFixed(4)} Hz` : "0.0000 Hz";
+    }
+
+    function prependAlert(alert) {
+      const list = document.getElementById("alertList");
+      const item = document.createElement("div");
+      item.className = `alert-item ${alert.severity} ${alert.isAcknowledged ? "acked" : ""}`;
+      const timeStr = new Date(alert.timestampUtc).toLocaleTimeString();
+      item.innerHTML = `
+        <div class="alert-meta">
+          <strong>${alert.machineName} &bull; ${alert.metric}</strong>
+          <span>${alert.severity} &bull; ${timeStr}</span>
+        </div>
+        <div>${alert.message}</div>
+        ${alert.id && !alert.isAcknowledged ? `<button class="ack-btn" onclick="ackAlert(${alert.id}, this)">Acknowledge</button>` : ""}`;
+      list.prepend(item);
+      while (list.children.length > 30) list.removeChild(list.lastChild);
+    }
+
+    async function ackAlert(id, btn) {
+      const res = await fetch(`/api/telemetry/alerts/${id}/acknowledge`, { method: "POST" });
+      if (res.ok) {
+        btn.parentElement.classList.add("acked");
+        btn.remove();
+      }
+    }
+
+    async function loadInitialData() {
+      const res = await fetch("/api/telemetry/overview");
+      if (!res.ok) return;
+      const data = await res.json();
+
+      for (const m of data.machines) {
+        if (m.latest) {
+          machines.set(m.machineName, m.latest);
+          pushPoint(m.machineName, m.latest.timestampUtc, m.latest.cpuTemperatureC, m.latest.cpuLoadPercent);
+        }
+      }
+      if (!selectedMachine && data.machines.length > 0) {
+        selectMachine(data.machines[0].machineName);
+      } else {
+        renderFleet();
+      }
+
+      document.getElementById("alertList").innerHTML = "";
+      for (const a of [...data.alerts].reverse()) prependAlert(a);
+    }
+
+    const connection = new signalR.HubConnectionBuilder()
+      .withUrl("/hubs/telemetry")
+      .withAutomaticReconnect()
+      .build();
+
+    connection.on("TelemetryReceived", (payload) => {
+      const s = payload.snapshot;
+      const ml = payload.mlScore;
+      machines.set(s.machineName, { ...s, mlScore: ml });
+      pushPoint(s.machineName, s.timestampUtc, s.cpuTemperatureC, s.cpuLoadPercent);
+
+      if (!selectedMachine) selectMachine(s.machineName);
+      renderFleet();
+      if (s.machineName === selectedMachine) {
+        refreshChart();
+        updateMlBar(ml);
+      }
+    });
+
+    connection.on("AlertRaised", (alert) => prependAlert(alert));
+
+    connection.onreconnecting(() => {
+      const el = document.getElementById("connStatus");
+      el.className = "badge warn"; el.textContent = "Reconnecting...";
+    });
+    connection.onreconnected(() => {
+      const el = document.getElementById("connStatus");
+      el.className = "badge ok"; el.textContent = "Live SignalR";
+    });
+
+    (async () => {
+      await loadInitialData();
+      try {
+        await connection.start();
+        const el = document.getElementById("connStatus");
+        el.className = "badge ok"; el.textContent = "Live SignalR";
+      } catch (err) {
+        const el = document.getElementById("connStatus");
+        el.className = "badge crit"; el.textContent = "Hub Disconnected";
+        console.error(err);
+      }
+    })();
+    </script>
+</body>
+</html>
