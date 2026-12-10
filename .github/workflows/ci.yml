@@ -23,14 +23,18 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Restore dependencies
-        run: dotnet restore PredictiveHwMonitor.sln
-
-      - name: Build solution
-        run: dotnet build PredictiveHwMonitor.sln --configuration Release --no-restore
-
-      - name: Run xUnit tests
-        run: dotnet test PredictiveHwMonitor.sln --configuration Release --no-build --verbosity normal
+      - name: Restore, Build, and Test
+        run: |
+          SLN=$(find . -maxdepth 2 \( -name "*.slnx" -o -name "*.sln" \) | head -n 1)
+          if [ -z "$SLN" ]; then
+            echo "No .sln or .slnx file found inside dotnet/"
+            ls -la
+            exit 1
+          fi
+          echo "Using solution: $SLN"
+          dotnet restore "$SLN"
+          dotnet build "$SLN" --configuration Release --no-restore
+          dotnet test "$SLN" --configuration Release --no-build --verbosity normal
 
   python-ml-tests:
     name: Python ML Tests
