@@ -1,5 +1,5 @@
 # Predictive Hardware Failure & Telemetry Monitor
-
+[![CI](https://github.com/YOUR-USERNAME/YOUR-REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR-USERNAME/YOUR-REPO/actions/workflows/ci.yml)
 A distributed hardware observability and predictive maintenance platform built with **.NET 10 (C#)** and **Python**. Lightweight Windows agents stream live CPU, memory, fan, and storage telemetry to an ASP.NET Core backend, while a Python microservice runs signal processing and gradient-boosted machine learning to detect cooling degradation and forecast disk failures before downtime occurs.
 
 <!-- Uncomment once you record a 15-second screen capture of the live dashboard -->
